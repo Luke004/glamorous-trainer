@@ -3,7 +3,7 @@
  * bei fehlendem/langsamem Netz die gespeicherte Version verwenden.
  * Die Lieder selbst liegen in IndexedDB und sind davon unabhängig.
  */
-const CACHE = 'glamorous-trainer-v1';
+const CACHE = 'glamorous-trainer-v2';
 const FILES = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const FILES = [
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', event => {
