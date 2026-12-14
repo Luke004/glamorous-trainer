@@ -307,6 +307,156 @@
     });
   }
 
+  /** Dialog mit mehreren Wahlmöglichkeiten. Gibt den value des gewählten Knopfs zurück oder null. */
+  function choiceDialog({ title, message = '', choices }) {
+    return new Promise(resolve => {
+      const d = el(`
+        <div class="dialog" role="alertdialog" aria-modal="true" aria-label="${escapeHtml(title)}">
+          <div class="dialog-body">
+            <h2>${escapeHtml(title)}</h2>
+            ${message ? `<p>${escapeHtml(message)}</p>` : ''}
+          </div>
+          <div class="dialog-buttons">
+            <button type="button" data-act="cancel">Abbrechen</button>
+          </div>
+        </div>`);
+      const finish = r => { entry.close(); resolve(r); };
+      const entry = openOverlay(d, { onCancel: () => finish(null) });
+      const bar = $('.dialog-buttons', d);
+      $('[data-act="cancel"]', d).addEventListener('click', () => finish(null));
+      choices.forEach(c => {
+        const b = el(`<button type="button" class="${c.cls || ''}">${escapeHtml(c.label)}</button>`);
+        b.addEventListener('click', () => finish(c.value));
+        bar.appendChild(b);
+      });
+    });
+  }
+
+  // =====================================================================
+  // Abschnitte exportieren / importieren (kleine .json-Datei, ohne Audio)
+  // =====================================================================
+  const EXPORT_APP_ID = 'glamorous-trainer';
+  const isTouchDevice = () => window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
+  function safeFileName(s) {
+    return String(s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim().slice(0, 80) || 'Lied';
+  }
+
+  function downloadFile(file) {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  /** Wichtig: ohne vorheriges await aufrufen, damit das Teilen-Menü auf dem iPhone erlaubt ist. */
+  function exportSections(song) {
+    const sections = (song.sections || []).map(s => ({ time: Math.round(s.time * 1000) / 1000, label: s.label }));
+    if (!sections.length) { toast('Dieses Lied hat noch keine Abschnitte'); return; }
+    const payload = {
+      app: EXPORT_APP_ID,
+      format: 1,
+      title: song.title,
+      fileName: song.fileName || '',
+      duration: Math.round((song.duration || 0) * 1000) / 1000,
+      exportedAt: new Date().toISOString(),
+      sections,
+    };
+    const name = `${safeFileName(song.title)} - Abschnitte.json`;
+    const file = new File([JSON.stringify(payload, null, 2)], name, { type: 'application/json' });
+
+    if (isTouchDevice() && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: name }).catch(err => {
+        if (err && err.name === 'AbortError') return; // Teilen abgebrochen
+        downloadFile(file);
+      });
+    } else {
+      downloadFile(file);
+      toast('Abschnitte exportiert');
+    }
+  }
+
+  /** Öffnet die Dateiauswahl (muss direkt aus einem Tipp/Klick heraus passieren). */
+  function pickFile() {
+    return new Promise(resolve => {
+      document.querySelectorAll('input.import-picker').forEach(i => i.remove());
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.className = 'import-picker visually-hidden';
+      input.addEventListener('change', () => {
+        const f = input.files && input.files[0];
+        input.remove();
+        resolve(f || null);
+      });
+      document.body.appendChild(input);
+      input.click();
+    });
+  }
+
+  function parseSectionsFile(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (_) { return null; }
+    if (!data || data.app !== EXPORT_APP_ID || !Array.isArray(data.sections)) return null;
+    const sections = data.sections
+      .filter(s => s && typeof s.label === 'string' && s.label.trim() && isFinite(s.time) && s.time >= 0)
+      .map(s => ({ time: Number(s.time), label: s.label.trim().slice(0, 120) }));
+    return { title: typeof data.title === 'string' ? data.title : '', duration: Number(data.duration) || 0, sections };
+  }
+
+  async function importSections(song) {
+    const file = await pickFile();
+    if (!file) return false;
+    let parsed = null;
+    try { parsed = parseSectionsFile(await file.text()); } catch (_) { parsed = null; }
+    if (!parsed) {
+      await confirmDialog({ title: 'Import nicht möglich', message: 'Diese Datei enthält keine Abschnitte aus dem Glamorous-Trainer.' });
+      return false;
+    }
+    if (!parsed.sections.length) { toast('Die Datei enthält keine Abschnitte'); return false; }
+
+    const fresh = await db.getSong(song.id);
+    if (!fresh) return false;
+    const existing = fresh.sections || [];
+    const n = parsed.sections.length;
+    let message = `${n} ${n === 1 ? 'Abschnitt' : 'Abschnitte'}${parsed.title ? ` aus „${parsed.title}“` : ''}.`;
+    if (parsed.duration && fresh.duration && Math.abs(parsed.duration - fresh.duration) > 2) {
+      message += ` Achtung: Die Datei gehört zu einem Lied mit Länge ${formatTime(parsed.duration)}, dieses Lied ist ${formatTime(fresh.duration)} lang. Die Zeitpunkte passen evtl. nicht.`;
+    }
+
+    let mode;
+    if (existing.length) {
+      message += ` Das Lied hat bereits ${existing.length} ${existing.length === 1 ? 'Abschnitt' : 'Abschnitte'}.`;
+      mode = await choiceDialog({
+        title: 'Abschnitte importieren',
+        message,
+        choices: [
+          { label: 'Ergänzen', value: 'merge' },
+          { label: 'Ersetzen', value: 'replace', cls: 'danger' },
+        ],
+      });
+    } else {
+      mode = (await confirmDialog({ title: 'Abschnitte importieren', message, okLabel: 'Importieren' })) ? 'replace' : null;
+    }
+    if (!mode) return false;
+
+    const incoming = parsed.sections.map(s => ({ id: uid(), time: s.time, label: s.label }));
+    let added = incoming;
+    if (mode === 'merge') {
+      added = incoming.filter(s => !existing.some(e => Math.abs(e.time - s.time) < 0.05 && e.label === s.label));
+      fresh.sections = existing.concat(added);
+    } else {
+      fresh.sections = incoming;
+    }
+    fresh.sections.sort((a, b) => a.time - b.time);
+    await db.putSong(fresh);
+    toast(`${added.length} ${added.length === 1 ? 'Abschnitt' : 'Abschnitte'} importiert`);
+    return true;
+  }
+
   /** Aktionsmenü von unten (bei Gedrückthalten / Rechtsklick). */
   function actionSheet(title, actions) {
     const d = el(`
@@ -467,12 +617,17 @@
 
   /**
    * @param li       das <li class="row">
-   * @param options  { onTap, menuTitle, actions: [{label, cls, icon, danger, run}], onDeleteKey }
+   * @param options  { onTap, menuTitle, actions: [{label, cls, icon, danger, run, swipe}], onDeleteKey }
+   *                 Aktionen mit swipe:false erscheinen nur im Menü; beim Wischen gibt es dann einen "Mehr"-Knopf.
    */
   function setupRow(li, { onTap, menuTitle, actions, onDeleteKey }) {
     const content = $('.row-content', li);
     const actionsEl = el('<div class="row-actions"></div>');
-    actions.forEach(a => {
+    const swipeActions = actions.filter(a => a.swipe !== false);
+    if (swipeActions.length < actions.length) {
+      swipeActions.unshift({ label: 'Mehr', cls: 'act-more', icon: ICON.more, run: () => showMenu() });
+    }
+    swipeActions.forEach(a => {
       const b = el(`<button type="button" class="${a.cls}" tabindex="-1">${a.icon}<span>${escapeHtml(a.shortLabel || a.label)}</span></button>`);
       b.addEventListener('click', e => { e.stopPropagation(); close(); a.run(); });
       actionsEl.appendChild(b);
@@ -696,6 +851,11 @@
         menuTitle: () => song.title,
         onDeleteKey: () => deleteSong(song),
         actions: [
+          { label: 'Abschnitte exportieren', swipe: false, run: () => exportSections(song) },
+          {
+            label: 'Abschnitte importieren', swipe: false,
+            run: async () => { if (await importSections(song)) renderList(); },
+          },
           { label: 'Umbenennen', cls: 'act-rename', icon: ICON.pencil, run: () => renameSong(song) },
           { label: 'Löschen', cls: 'act-delete', icon: ICON.trash, danger: true, run: () => deleteSong(song) },
         ],
@@ -705,8 +865,8 @@
     host.appendChild(ul);
     host.appendChild(el(`
       <div class="hint">
-        <span class="hint-touch">Nach links wischen oder gedrückt halten zum Umbenennen / Löschen</span>
-        <span class="hint-pc">Rechtsklick oder <b>⋯</b> zum Umbenennen / Löschen · <kbd>N</kbd> neues Lied</span>
+        <span class="hint-touch">Nach links wischen oder gedrückt halten für Optionen (Umbenennen, Löschen, Abschnitte exportieren / importieren)</span>
+        <span class="hint-pc">Rechtsklick oder <b>⋯</b> für Optionen (Umbenennen, Löschen, Abschnitte exportieren / importieren) · <kbd>N</kbd> neues Lied</span>
       </div>`));
   }
 

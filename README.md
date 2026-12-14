@@ -29,3 +29,19 @@ Bedienung per Touch:
 - **Abschnitt antippen**: zur Stelle springen (spielt erst nach Tipp auf Play)
 - **Blaue Linie**: Finger auf die Zeitleiste legen und verschieben
 - **Nach links wischen** oder **gedrückt halten**: Optionen (Zeitpunkt auf aktuelle Position setzen, Umbenennen, Löschen)
+
+## Abschnitte sichern und teilen (Export / Import)
+
+Im Menü eines Liedes (gedrückt halten / Rechtsklick / `⋯`, oder Wischen → „Mehr“):
+
+- **Abschnitte exportieren**: Erstellt eine kleine Datei `<Titel> - Abschnitte.json` mit allen Zeitpunkten und Bezeichnungen (ohne Musik).
+  iPhone: Teilen-Menü öffnet sich (z. B. WhatsApp oder „In Dateien sichern“). PC: Datei wird heruntergeladen.
+- **Abschnitte importieren**: Datei auswählen. Hat das Lied schon Abschnitte, kann man **Ergänzen** (doppelte werden übersprungen) oder **Ersetzen** wählen.
+
+So gibst du deine Abschnitte an die Gruppe weiter: MP3 + Export-Datei schicken → jedes Mitglied legt das Lied an und importiert die Abschnitte.
+Die Zeitpunkte passen nur, wenn alle **dieselbe Audiodatei** verwenden.
+
+## Wann Daten verloren gehen
+
+Daten werden gelöscht, wenn man die App vom Home-Bildschirm entfernt oder die Website-Daten des Browsers löscht (nicht beim reinen Cache-Leeren).
+Originale MP3s aufheben und ab und zu die Abschnitte exportieren.

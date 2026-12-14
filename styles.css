@@ -178,6 +178,7 @@ button:focus-visible, .row-content:focus-visible, .timeline:focus-visible {
 }
 .row-actions button svg { width: 20px; height: 20px; }
 .act-time   { background: var(--warn); }
+.act-more   { background: #3a4050; }
 .act-rename { background: #4b5265; }
 .act-delete { background: var(--danger); }
 
